@@ -68,12 +68,16 @@ jobs:
             .venv-snyk/bin/pip install --extra-index-url https://download.pytorch.org/whl/cpu "$paquete" || echo "::warning::No se pudo instalar $paquete"
           done
       - name: Dependencias de Python
+        if: ${{ !cancelled() }}
         run: |
           set +e
-          snyk test --file=requirements-snyk.txt --package-manager=pip --command="$GITHUB_WORKSPACE/.venv-snyk/bin/python" --skip-unresolved --severity-threshold=high
+          snyk test --file=requirements-snyk.txt --package-manager=pip --command="$GITHUB_WORKSPACE/.venv-snyk/bin/python" --skip-unresolved --json-file-output=snyk-resultado.json --severity-threshold=high
           resultado=$?
           set -e
           if [ "$resultado" -eq 1 ]; then
+            if [ -s snyk-resultado.json ]; then
+              jq -r '[(if type=="array" then .[] else . end) | .vulnerabilities[]? | select(.severity=="high" or .severity=="critical")] | unique_by(.id) | .[:10][] | "::error::\(.packageName)@\(.version) (\(.severity)): \(.title) [\(.id)]. Se corrige en: \((.fixedIn // []) | join(", ") | if . == "" then "sin versión corregida" else . end)."' snyk-resultado.json || true
+            fi
             echo "::error::Snyk encontró vulnerabilidades altas o críticas en las dependencias de Python."
             exit 1
           fi
